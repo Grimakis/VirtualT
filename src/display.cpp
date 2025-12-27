@@ -45,6 +45,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <cctype>
 #ifndef WIN32
 #include <sys/stat.h>
 #include <unistd.h>
@@ -1200,7 +1201,7 @@ void cb_about (Fl_Widget* w, void*)
       o->labelfont(8);
       o->labelsize(18);
     }
-    { Fl_Box* o = new Fl_Box(95, 265, 195, 25, "V "VERSION);
+    { Fl_Box* o = new Fl_Box(95, 265, 195, 25, "V " VERSION);
       o->labelfont(8);
       o->labelsize(18);
     }
@@ -3743,8 +3744,35 @@ int T100_Disp::handle(int event)
             break;
 		default:
 			key &= 0x7F;
-                       // key=(unsigned int)Fl::event_text();
-			// fprintf(stderr,"Et aussi %d\n",key);
+
+			// On macOS, Fl::event_key() returns the composed character for shifted special keys
+			// (e.g., '"' instead of '\''), but the M100 ROM expects the physical key.
+			// Reverse-map shifted characters back to their physical keys.
+			if ((get_key(FL_Shift_L) || get_key(FL_Shift_R)))
+			{
+				static const char* shifted =   "~!@#$%^&*()_+{}|:\"<>?";
+				static const char* unshifted = "`1234567890-=[]\\;',./";
+
+				for (int i = 0; shifted[i]; i++)
+				{
+					if (key == (unsigned char)shifted[i])
+					{
+						key = (unsigned char)unshifted[i];
+						break;
+					}
+				}
+			}
+
+			// When caps lock is on or shift is held, FLTK returns uppercase letters,
+			// but the M100 ROM expects lowercase physical keys.
+			if (key >= 'A' && key <= 'Z')
+			{
+				if ((gSpecialKeys & MT_CAP_LOCK) || (get_key(FL_Shift_L) || get_key(FL_Shift_R)))
+				{
+					key = key - 'A' + 'a';  // Convert to lowercase
+				}
+			}
+
 			gKeyStates[key] = 0;
 			if (key == 0x20)
 				gSpecialKeys |= MT_SPACE;
@@ -4171,6 +4199,35 @@ int T100_Disp::handle(int event)
             break;
 		default:
 			key &= 0x7F;
+
+			// On macOS, Fl::event_key() returns the composed character for shifted special keys
+			// (e.g., '"' instead of '\''), but the M100 ROM expects the physical key.
+			// Reverse-map shifted characters back to their physical keys.
+			if ((get_key(FL_Shift_L) || get_key(FL_Shift_R)))
+			{
+				static const char* shifted =   "~!@#$%^&*()_+{}|:\"<>?";
+				static const char* unshifted = "`1234567890-=[]\\;',./";
+
+				for (int i = 0; shifted[i]; i++)
+				{
+					if (key == (unsigned char)shifted[i])
+					{
+						key = (unsigned char)unshifted[i];
+						break;
+					}
+				}
+			}
+
+			// When caps lock is on or shift is held, FLTK returns uppercase letters,
+			// but the M100 ROM expects lowercase physical keys.
+			if (key >= 'A' && key <= 'Z')
+			{
+				if ((gSpecialKeys & MT_CAP_LOCK) || (get_key(FL_Shift_L) || get_key(FL_Shift_R)))
+				{
+					key = key - 'A' + 'a';  // Convert to lowercase
+				}
+			}
+
 			gKeyStates[key] = 1;
 			if (key == 0x20)
 			{

@@ -58,8 +58,8 @@ endif
 # ================================
 # Define our linker flags and libs
 # ================================
-LDFLAGS		+=	$(shell $(FLTKCONFIG) --use-images --ldflags) -L/usr/X11R6/lib
-LIBFILES	=	-lstdc++ $(FLTKLIB) -lm -lc -lX11 -lpthread -ldl -ljpeg -lpng -lXft -lXinerama -lfontconfig -lXext
+LDFLAGS		+=	$(shell $(FLTKCONFIG) --use-images --ldflags) -L/opt/homebrew/Cellar/jpeg-turbo/3.1.3/lib
+LIBFILES	=	-lstdc++ $(FLTKLIB) -lm -lc -lpthread
 
 # =============================
 # Defines for MacOSX builds
@@ -192,7 +192,7 @@ clean:
 	@echo "Objects..."
 	@-rm -rf $(OBJDIR) $(DEPDIR)
 	@echo "Executables..."
-	-rm -f virtualt 
+	-rm -f virtualt
 	-rm -rf vt_client
 
 # ================================================

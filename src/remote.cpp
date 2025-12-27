@@ -48,6 +48,7 @@ using namespace std;
 #include <conio.h>
 #else
 #include <pthread.h>
+#include <unistd.h>
 #endif
 
 #include "VirtualT.h"
@@ -108,6 +109,39 @@ std::string			gTelnetCmd;
 
 ConsoleSocket		gConsole;
 
+void remote_reset(void);
+void remote_cold_boot(void);
+int remote_load_from_host(const char *filename);
+
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>
+
+// Structure for passing load parameters through dispatch
+typedef struct
+{
+	const char*		filename;
+	int				result;
+} load_dispatch_t;
+
+static void reset_dispatch(void* data)
+{
+	(void) data;
+	remote_reset();
+}
+
+static void cold_boot_dispatch(void* data)
+{
+	(void) data;
+	remote_cold_boot();
+}
+
+static void load_dispatch(void* data)
+{
+	load_dispatch_t* load_data = (load_dispatch_t*) data;
+	load_data->result = remote_load_from_host(load_data->filename);
+}
+#endif
+
 // Socket interface management structure
 typedef struct  
 {
@@ -144,7 +178,7 @@ void remote_set_speed(int speed);
 int	str_to_i(const char *pStr);
 void remote_switch_model(int model);
 extern int fullspeed;
-extern int fl_wait(double);
+// extern int fl_wait(double);  // Replaced with Fl::wait() for FLTK 1.4+
 extern void simulate_keydown(int key);
 extern void simulate_keyup(int key);
 extern	Fl_Preferences virtualt_prefs;
@@ -665,6 +699,13 @@ Reset command:  Reset the CPU
 */
 std::string cmd_reset(ServerSocket& sock)
 {
+#ifdef __APPLE__
+	if (!pthread_main_np())
+	{
+		dispatch_sync_f(dispatch_get_main_queue(), NULL, reset_dispatch);
+		return gOk;
+	}
+#endif
 	remote_reset();
 	return gOk;
 }
@@ -676,6 +717,13 @@ Cold Boot command:  Cold boot the machine
 */
 std::string cmd_cold_boot(ServerSocket& sock)
 {
+#ifdef __APPLE__
+	if (!pthread_main_np())
+	{
+		dispatch_sync_f(dispatch_get_main_queue(), NULL, cold_boot_dispatch);
+		return gOk;
+	}
+#endif
 	remote_cold_boot();
 	return gOk;
 }
@@ -741,7 +789,7 @@ std::string cmd_step(ServerSocket& sock, std::string& args)
 		unlock_remote();
 
 		while (gSingleStep)
-			fl_wait(0.001);
+			Fl::wait(0.001);
 	}
 	
 	return gOk;
@@ -825,7 +873,7 @@ std::string cmd_step_over(ServerSocket& sock, std::string& args)
 
 			// Wait for the processor to stop again
 			while (!gStopped)
-				fl_wait(0.001);
+				Fl::wait(0.001);
 
 //			gRemoteBreak[addr] = saveBrk;
 			gStepOverBreak = 0;
@@ -839,7 +887,7 @@ std::string cmd_step_over(ServerSocket& sock, std::string& args)
 
 			// Wait for single step to complete
 			while (gSingleStep)
-				fl_wait(0.001);
+				Fl::wait(0.001);
 		}
 	}
 	
@@ -1180,7 +1228,24 @@ Load command:  Loads a target file from the host
 */
 std::string cmd_load(ServerSocket& sock, std::string& args)
 {
-	if (remote_load_from_host(args.c_str()))
+	int result;
+
+#ifdef __APPLE__
+	if (!pthread_main_np())
+	{
+		load_dispatch_t load_data;
+		load_data.filename = args.c_str();
+		load_data.result = 0;
+		dispatch_sync_f(dispatch_get_main_queue(), &load_data, load_dispatch);
+		result = load_data.result;
+	}
+	else
+#endif
+	{
+		result = remote_load_from_host(args.c_str());
+	}
+
+	if (result)
 	{
 		std::string ret = "Load Error" + gLineTerm + gOk;
 		return ret;
@@ -1635,13 +1700,21 @@ std::string cmd_list_break(ServerSocket& sock, std::string& args)
 
 void key_delay(void)
 {
-	//fl_wait(0.01);
+#ifdef __APPLE__
+	if (!pthread_main_np())
+	{
+		while (gSimKey != 0)
+			usleep(1000);
+		while (gDelayUpdateKeys)
+			usleep(1000);
+		return;
+	}
+#endif
 	while (gSimKey != 0)
-		fl_wait(0.001);
+		Fl::wait(0.001);
 
 	while (gDelayUpdateKeys)
-		fl_wait(0.001);
-	//fl_wait(0.01);
+		Fl::wait(0.001);
 }
 /*
 =======================================================
@@ -1804,7 +1877,7 @@ Key command:  Simulates a keystroke sequence from the
 				keyboard.
 =======================================================
 */
-std::string cmd_key(ServerSocket& sock, std::string& args)
+static std::string cmd_key_impl(std::string& args)
 {
 	int			quote;
 	int			escape;
@@ -1922,6 +1995,12 @@ std::string cmd_key(ServerSocket& sock, std::string& args)
 	return gOk;
 }
 
+std::string cmd_key(ServerSocket& sock, std::string& args)
+{
+	(void)sock;
+	return cmd_key_impl(args);
+}
+
 /*
 =======================================================
 local_switch_model:  Switches to a new model and checks
@@ -1997,7 +2076,7 @@ std::string cmd_model(ServerSocket& sock, std::string& args)
 	else
 		return gParamError;
 
-	fl_wait(0.25);
+	Fl::wait(0.25);
 	return gOk;
 }
 
@@ -3196,6 +3275,11 @@ void* remote_control(void* arg)
 //					gSocket.openSock >> data;
 
 					len = gSocket.openSock.recv(sockData, sizeof(sockData));
+					if (len <= 0)
+						continue;
+					if (len >= (int) sizeof(sockData))
+						len = sizeof(sockData) - 1;
+					sockData[len] = 0;
 
 					if (gSocket.socketShutdown)
 						break;
@@ -3781,4 +3865,3 @@ void remote_process_console_input(void)
 
 	}
 }
-
